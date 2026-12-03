@@ -29,7 +29,7 @@ _CONFIG_PATH = os.path.join(
 @lru_cache(maxsize=1)
 def _load_admins() -> Set[int]:
     try:
-        with open(_CONFIG_PATH, "r") as f:
+        with open(_CONFIG_PATH, "r", encoding="utf-8") as f:
             cfg = json.load(f)
     except FileNotFoundError:
         return set()

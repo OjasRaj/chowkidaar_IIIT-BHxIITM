@@ -18,7 +18,7 @@ def load_questions():
 
 def load_event_config():
     try:
-        with open("configs/event_config.json", "r") as file:
+        with open("configs/event_config.json", "r", encoding="utf-8") as file:
             return json.load(file)
     except Exception as e:
         logger.error(f"Error loading event_config.json: {e}", extra={"tags": {"event": "load_event_config"}})

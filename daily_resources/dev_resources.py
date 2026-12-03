@@ -18,7 +18,7 @@ def load_dev_resources():
 
 def load_event_config():
     try:
-        with open("configs/event_config.json", "r") as file:
+        with open("configs/event_config.json", "r", encoding="utf-8") as file:
             return json.load(file)
     except Exception as e:
         logger.error(f"Error loading event_config.json: {e}", extra={"tags": {"event": "load_event_config"}})
@@ -97,7 +97,7 @@ class DevResourcesScheduler:
     def cog_unload(self):
         self.daily_resources_task.cancel()
     
-    # This task runs every day at 6:15 AM IST (00:45 UTC)
+    # This task runs every day at 7:00 AM IST (01:30 UTC)
     @tasks.loop(time=datetime.time(hour=1, minute=30, tzinfo=datetime.timezone.utc))
     async def daily_resources_task(self):
         try:
@@ -149,5 +149,5 @@ class DevResourcesScheduler:
     @daily_resources_task.before_loop
     async def before_daily_resources_task(self):
         await self.bot.wait_until_ready()
-        logger.info(f"Dev resources scheduler initialized. Will send at 6:15 AM IST.", 
+        logger.info(f"Dev resources scheduler initialized. Will send at 7:00 AM IST.",
                   extra={"tags": {"event": "scheduler_init"}})

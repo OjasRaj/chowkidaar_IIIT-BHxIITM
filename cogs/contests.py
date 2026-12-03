@@ -73,46 +73,6 @@ class ContestsCog(commands.Cog):
     def cog_unload(self):
         self.reminder_loop.cancel()
 
-    @app_commands.command(name="upcoming", description="Show upcoming CP contests")
-    @is_watched_channel()
-    async def upcoming_command(self, interaction: discord.Interaction):
-        await interaction.response.defer()
-        try:
-            contests = await fetch_all_upcoming_contests()
-            now = datetime.now(timezone.utc)
-            one_week = now + timedelta(days=7)
-
-            weekly_contests = [c for c in contests if now <= c.start_time <= one_week]
-
-            if not weekly_contests:
-                await interaction.followup.send("No upcoming contests found in the next 1 week.")
-                return
-
-            embed = discord.Embed(
-                title="📅 Upcoming contests in 1 week",
-                color=discord.Color.blue(),
-                timestamp=discord.utils.utcnow()
-            )
-
-            for c in weekly_contests[:10]:  # show up to 10
-                time_str = f"<t:{int(c.start_time.timestamp())}:F> (<t:{int(c.start_time.timestamp())}:R>)"
-                duration_hrs = c.duration.total_seconds() / 3600.0
-                desc = (
-                    f"**Time:** {time_str}\n"
-                    f"**Duration:** {duration_hrs:.1f} hrs\n"
-                    f"**Link:** [Click Here]({c.url})"
-                )
-                embed.add_field(
-                    name=f"[{c.platform}] {c.name}",
-                    value=desc,
-                    inline=False,
-                )
-
-            await interaction.followup.send(embed=embed)
-        except Exception as e:
-            logger.error(f"Error in upcoming_command: {e}")
-            await interaction.followup.send("An error occurred while fetching upcoming contests.")
-
     @tasks.loop(minutes=5)
     async def reminder_loop(self):
         if not CONTEST_REMINDER_CHANNEL_ID:
