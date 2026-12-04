@@ -2,7 +2,7 @@
 Level-up card renderer.
 
 Produces a 1080×1920 PNG (Instagram Story dimensions) summarizing a user's
-progress in the 25-day event. Dark + accent style:
+progress in the 30-day event. Dark + accent style:
 
   - Background:  deep navy   #0F172A
   - Accent:      teal         #14B8A6
@@ -11,7 +11,7 @@ progress in the 25-day event. Dark + accent style:
 
 Layout zones (top to bottom):
   0–500      Hero band       — avatar + name + student_id
-  500–950    Big number      — "DAY 14 / 25"
+  500–950    Big number      — "DAY 14 / 30"
   950–1250   Stats row       — streak | total solved
   1250–1550  Badges row      — emoji icons
   1550–1920  Footer          — personalized one-liner + brand line
@@ -99,7 +99,7 @@ TIER_LINES = {
         "Almost there — don't ease up.",
     ],
     "done":    [
-        "25 days down. Hall of Fame energy.",
+        "30 days down. Hall of Fame energy.",
         "You actually did it. Take the bow.",
         "Completed the challenge — that's the flex.",
     ],
@@ -114,8 +114,8 @@ TIER_LINES = {
 class CardData:
     name: str
     student_id: str
-    day_progress: int                 # 0..25 (distinct days submitted)
-    duration_days: int = 25
+    day_progress: int                 # 0..30 (distinct days submitted)
+    duration_days: int = 30
     streak: int = 0
     total_solved: int = 0
     badge_emojis: List[str] = field(default_factory=list)
@@ -389,7 +389,7 @@ def render_card(data: CardData) -> bytes:
         sid_w = _text_width(draw, data.student_id, sid_font)
     _center_text(draw, 650 + (34 - sid_font_size) // 2, data.student_id, sid_font, accent_color)
 
-    # ── Big number: DAY X / 25 (y ≈ 720–1010) ──
+    # ── Big number: DAY X / configured duration (y ≈ 720–1010) ──
     big_font = _font_bold(260)
     small_font = _font_bold(110)
 
@@ -422,7 +422,8 @@ def render_card(data: CardData) -> bytes:
     )
     
     # 2. Filled Bar
-    pct = data.day_progress / data.duration_days
+    safe_duration = max(data.duration_days, 1)
+    pct = max(0.0, min(data.day_progress / safe_duration, 1.0))
     fill_w = int(BAR_W * pct)
     if fill_w > 0:
         fill_w = max(fill_w, BAR_H)

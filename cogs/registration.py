@@ -63,12 +63,13 @@ def _fetch_profile_data_tx(discord_user_id: int, start_utc, end_utc):
 
 
 class ProfileCardView(discord.ui.View):
-    def __init__(self, target: discord.Member | discord.User, profile: dict, day_progress: int, streak: int, badge_rows: list, badge_emojis: list):
+    def __init__(self, target: discord.Member | discord.User, profile: dict, day_progress: int, streak: int, badge_rows: list, badge_emojis: list, duration_days: int):
         super().__init__(timeout=None)
         self.target = target
         self.profile = profile
         self.day_progress = day_progress
         self.streak = streak
+        self.duration_days = duration_days
         self.badge_rows = badge_rows
         self.badge_emojis = badge_emojis
 
@@ -88,6 +89,7 @@ class ProfileCardView(discord.ui.View):
             name=self.profile["name"],
             student_id=self.profile["stu_id"],
             day_progress=self.day_progress,
+            duration_days=self.duration_days,
             streak=self.streak,
             total_solved=self.profile["total_solved"],
             badge_emojis=self.badge_emojis,
@@ -194,8 +196,8 @@ class RegistrationCog(commands.Cog):
             color=discord.Color.teal(),
         )
 
-        # Progress bar (25 days total)
-        duration_days = 25
+        # Progress bar (configured challenge duration)
+        duration_days = (end_utc - start_utc).days
         filled = min(day_progress, duration_days)
         empty = duration_days - filled
         progress_bar = (
@@ -226,7 +228,8 @@ class RegistrationCog(commands.Cog):
             day_progress=day_progress,
             streak=streak,
             badge_rows=badge_rows,
-            badge_emojis=badge_emojis
+            badge_emojis=badge_emojis,
+            duration_days=duration_days
         )
 
         footer_text = "Click the button below to generate your profile card image."
