@@ -65,10 +65,19 @@ async def on_ready():
     print(f"Bot is ready. Logged in as {bot.user}")
     
     # Start the daily question scheduler
+    # Runs daily at 10:00 AM IST (04:30 UTC)
     start_date = get_start_date()
     if WATCHED_CHANNEL_ID:
-        DailyQuestionScheduler(bot, WATCHED_CHANNEL_ID)
-        DevResourcesScheduler(bot, WATCHED_CHANNEL_ID, start_date)
+        if getattr(bot, "daily_question_scheduler", None) is None:
+            bot.daily_question_scheduler = DailyQuestionScheduler(
+                bot, WATCHED_CHANNEL_ID
+            )
+
+        if getattr(bot, "dev_resources_scheduler", None) is None:
+            bot.dev_resources_scheduler = DevResourcesScheduler(
+                bot, WATCHED_CHANNEL_ID, start_date
+            )
+
         logger.info("Daily schedulers started", extra={"tags": {"event": "scheduler_start"}})
     else:
         logger.info("WATCHED_CHANNEL_ID is unset; daily question and resource schedulers were skipped.")

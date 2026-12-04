@@ -22,32 +22,36 @@ def is_in_time_bracket(day, msg_timestamp):
     return check_time_bracket(day, msg_timestamp)
 
 
+
 def is_unique_in_time_bracket(discord_user_id, msg_timestamp, day):
     conn = connect_to_database()
     if not conn:
         return True
+
     try:
-        cur = conn.cursor()
+        bracket = get_bracket_range(msg_timestamp, day)
+        if not bracket:
+            return False
 
-        bracket_start, bracket_end = get_bracket_range(msg_timestamp, day)
+        bracket_start, bracket_end = bracket
 
-        cur.execute(
-            """
-            SELECT COUNT(*)
-            FROM participation_logs
-            WHERE discord_user_id = '%s'
-            AND sent_at >= %s
-            AND sent_at < %s
-            AND deleted_at IS NULL
-        """,
-            (discord_user_id, str(bracket_start), str(bracket_end)),
-        )
+        with conn.cursor() as cur:
+            cur.execute(
+                """
+                SELECT COUNT(*)
+                FROM participation_logs
+                WHERE discord_user_id = %s
+                  AND sent_at >= %s
+                  AND sent_at < %s
+                  AND deleted_at IS NULL
+                """,
+                (discord_user_id, bracket_start, bracket_end),
+            )
 
-        result = cur.fetchone()
-        cur.close()
+            result = cur.fetchone()
+
     finally:
         conn.close()
-
 
     if result[0] > 0:
         messages_rejected_total_DUPLICATE.inc()
@@ -56,36 +60,12 @@ def is_unique_in_time_bracket(discord_user_id, msg_timestamp, day):
             extra={"tags": {"event": "on_message"}},
         )
         return False
+
     return True
 
+
 def get_bracket_range(msg_timestamp, day=1):
-    msg_sending_time = msg_timestamp.time() 
-    msg_sending_date = msg_timestamp.date()
-    
-    bracket = get_bracket_range_db(day)
-    if bracket:
-        initial_dt, final_dt = bracket
-        initial = initial_dt.time()
-        final = final_dt.time()
-    else:
-        initial = INITIAL
-        final = FINAL
-        
-    # last second of a day aka the largest possible second of a day
-    midnight = time(23,59,59,999999)
-
-    if INITIAL <= msg_sending_time <= midnight:
-        start_date = msg_sending_date
-        end_date = msg_sending_date + timedelta(days=1)
-    else:
-        start_date = msg_sending_date - timedelta(days=1)
-        end_date = msg_sending_date 
-
-    bracket_start = datetime.combine(start_date, initial)
-    bracket_end = datetime.combine(end_date, final)
-
-    return bracket_start, bracket_end
-
+    return get_bracket_range_db(day)
 
 def can_send_message(discord_user_id, msg_sending_time, day):
 

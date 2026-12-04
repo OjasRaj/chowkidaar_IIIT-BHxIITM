@@ -4,11 +4,10 @@ import pytz
 import datetime
 from prometheus_client import Counter
 import os
-from dotenv import load_dotenv
-
+import config
 # Load env variables from .env file
-load_dotenv()
-DB_URL = os.getenv("NEON_DB_URL")
+
+DB_URL = config.NEON_DB_URL
 
 total_db_operations = Counter('total_db_operations', 'Count of total database ops occured')
 
@@ -132,25 +131,51 @@ def get_registered_name(discord_user_id):
             conn.close()
 
 
-def save_log(message, discord_user_id, discord_message_id, sent_at, in_text_valid=-1):
+def save_log(
+    message,
+    discord_user_id,
+    discord_message_id,
+    sent_at,
+    in_text_valid=-1,
+    event_day=None,
+    is_on_time=None,
+):
     conn = connect_to_database(purpose="Save Discord Message Log")
     if not conn:
         return
+
     try:
         with conn.cursor() as cur:
             cur.execute(
                 """
                 INSERT INTO participation_logs (
-                    message, discord_user_id, discord_message_id, sent_at, in_text_valid
-                ) VALUES (%s, %s, %s, %s, %s)
+                    message,
+                    discord_user_id,
+                    discord_message_id,
+                    sent_at,
+                    in_text_valid,
+                    event_day,
+                    is_on_time
+                )
+                VALUES (%s, %s, %s, %s, %s, %s, %s)
                 """,
-                (message, discord_user_id, discord_message_id, sent_at, in_text_valid)
+                (
+                    message,
+                    discord_user_id,
+                    discord_message_id,
+                    sent_at,
+                    in_text_valid,
+                    event_day,
+                    is_on_time,
+                )
             )
             conn.commit()
             total_db_operations.inc()
+
     except psycopg2.Error as e:
         print(f"Error occurred while saving log: {e}")
         conn.rollback()
+
     finally:
         conn.close()
 
@@ -336,7 +361,7 @@ def delete_cp_log(student_id, day):
                         SET deleted_at = %s
                         WHERE discord_user_id = %s
                           AND sent_at >= %s
-                          AND sent_at <= %s
+                          AND sent_at < %s
                           AND deleted_at IS NULL
                         """,
                         (get_ist_time(), discord_user_id, initial_time, final_time)
@@ -423,15 +448,14 @@ def check_time_bracket(day, timestamp):
     bracket = get_bracket_range_db(day)
     if not bracket:
         return False
-        
+
     initial_time, final_time = bracket
-    
+
     import datetime
     if timestamp.tzinfo is None:
         timestamp = timestamp.replace(tzinfo=datetime.timezone.utc)
-        
-    return initial_time <= timestamp <= final_time
 
+    return initial_time <= timestamp < final_time
 
 def flag_late(stu_id):
     '''
@@ -456,37 +480,29 @@ def flag_late(stu_id):
 
 
 def get_bracket_range_db(day):
-    '''
-    Dynamically calculate the bracket range for a given day using event_config.json
-    so we don't have to populate a database table.
-    '''
+    """
+    Return the UTC submission window for an event day.
+    Each window is exactly 24 hours, starting at 04:30 UTC.
+    """
     try:
-        from utils.event_window import _load_config
+        from utils.event_window import get_event_window
         import datetime
-        
-        cfg = _load_config()
-        start_date_str = cfg.get("start_date")
-        if not start_date_str:
+
+        day = int(day)
+        start_utc, end_utc = get_event_window()
+
+        duration = (end_utc - start_utc).days
+        if day < 1 or day > duration:
             return None
-            
-        start_date = datetime.datetime.strptime(start_date_str, "%Y-%m-%d").date()
-        day_start_date = start_date + datetime.timedelta(days=int(day) - 1)
-        day_end_date = day_start_date + datetime.timedelta(days=1)
-        
-        # 10:00 PM IST is 16:30 UTC
-        # 12:00 PM (Noon) IST is 06:30 UTC
-        initial_time = datetime.datetime.combine(day_start_date, datetime.time(16, 30), tzinfo=datetime.timezone.utc)
-        final_time = datetime.datetime.combine(day_end_date, datetime.time(6, 30), tzinfo=datetime.timezone.utc)
-        
-        # Extend Day 9 final submission time by 6 hours (until 6:00 PM IST / 12:30 UTC on June 10)
-        if int(day) == 9:
-            final_time = datetime.datetime.combine(day_end_date, datetime.time(12, 30), tzinfo=datetime.timezone.utc)
-            
+
+        initial_time = start_utc + datetime.timedelta(days=day - 1)
+        final_time = initial_time + datetime.timedelta(days=1)
+
         return initial_time, final_time
+
     except Exception as e:
         print(f"Error calculating bracket range: {e}")
         return None
-
 
 def update_cp_log_by_day(student_id, day, message, updated_at):
     """Find the non-deleted participation log for a student and day, and update its message."""

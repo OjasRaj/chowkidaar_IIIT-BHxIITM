@@ -8,13 +8,13 @@ BADGES_CATALOG: List[Dict[str, Any]] = [
         "description": "Maintained a 5-day consecutive submission streak",
         "category": "milestone",
         "emoji": "🥉",
-        "display_priority": 10,
+        "display_priority": 15,
         "threshold": 5,
     },
     {
         "key": "day10_done",
         "name": "Day 10 Done",
-        "description": "Maintained a 10-day consecutive submission streak",
+        "description": "Maintained a 10-day consecutive on-time submission streak",
         "category": "milestone",
         "emoji": "🥈",
         "display_priority": 20,
@@ -23,7 +23,7 @@ BADGES_CATALOG: List[Dict[str, Any]] = [
     {
         "key": "day20_done",
         "name": "Day 20 Done",
-        "description": "Maintained a 20-day consecutive submission streak",
+        "description": "Maintained a 20-day consecutive on-time submission streak",
         "category": "milestone",
         "emoji": "🥇",
         "display_priority": 30,
@@ -32,7 +32,7 @@ BADGES_CATALOG: List[Dict[str, Any]] = [
     {
         "key": "day30_done",
         "name": "Day 30 Done",
-        "description": "Submitted on all 30 distinct days of the event",
+        "description": "Submitted on-time on all 30 distinct days of the event",
         "category": "milestone",
         "emoji": "🏆",
         "display_priority": 40,
@@ -45,7 +45,7 @@ BADGES_CATALOG: List[Dict[str, Any]] = [
         "description": "Attended at least one LC or CF contest during the event",
         "category": "contest",
         "emoji": "🎯",
-        "display_priority": 15,
+        "display_priority": 10,
     },
     {
         "key": "contest_rating_climber",
@@ -53,7 +53,7 @@ BADGES_CATALOG: List[Dict[str, Any]] = [
         "description": "Gained rating in at least one LC or CF contest",
         "category": "contest",
         "emoji": "📈",
-        "display_priority": 18,
+        "display_priority": 12,
     },
 ]
 

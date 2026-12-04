@@ -5,14 +5,15 @@ from discord.ext import commands
 from datetime import datetime, timezone
 import logging as logger
 
-from db.db import save_log, update_log, delete_cp_log, get_student_profile, update_cp_log_by_day
+from db.db import flag_late, save_log, update_log, delete_cp_log, get_student_profile, update_cp_log_by_day
 from db.badges import check_and_award_milestones, format_name_with_badge
 from db.contests import record_user_contests
 from db.slash_commands_cp import process_slash_submission, get_user_status
 from db.submission_queue import enqueue_submission, has_pending_entry, update_queued_description
 from utils.permissions import is_watched_channel
-from utils.time_check import is_in_time_bracket
 from utils.metrics import messages_sent_total, messages_edited_total
+from utils.event_window import classify_submission
+
 
 from utils.submission_utils import make_question_link, create_submission_embed
 
@@ -94,21 +95,30 @@ class SubmissionsCog(commands.Cog):
             return
 
         is_legal_time = True
+
         if "error" not in cp_result:
-            # Time bracket check
-            from db.db import flag_late
-            is_legal_time = is_in_time_bracket(day, datetime.now(timezone.utc))
-            if not is_legal_time:
+            event_day, is_on_time = classify_submission(
+                day, interaction.created_at
+            )
+            is_legal_time = is_on_time
+
+            if not is_on_time:
                 await asyncio.to_thread(flag_late, student_id)
 
-            # Save log
             await asyncio.to_thread(
                 save_log,
-                description, interaction.user.id, interaction.id, interaction.created_at, 1
+                description,
+                interaction.user.id,
+                interaction.id,
+                interaction.created_at,
+                1,
+                event_day=event_day,
+                is_on_time=is_on_time,
             )
+
             messages_sent_total.inc()
 
-            # Milestone badges: award Day 7 / 14 / 25 if this submission crossed
+            # Milestone badges: award Day 5 / 10 / 20 if this submission crossed
             # the threshold. Wrapped in a try so a badge failure never breaks /submit.
             try:
                 newly_awarded = await asyncio.to_thread(check_and_award_milestones, interaction.user.id)
