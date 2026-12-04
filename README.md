@@ -89,16 +89,6 @@ NEON_DB_URL=postgresql://user:password@localhost:5433/db
 
 # Channel for Daily Challenge announcements & Dev learning resources
 WATCHED_CHANNEL_ID=123456789012345678
-
-# Channel for Competitive Programming contest reminders
-CONTEST_REMINDER_CHANNEL_ID=123456789012345678
-
-# Discord Role ID to mention/tag during contest reminders
-CONTEST_ROLE_ID=123456789012345678
-
-# Clist.by credentials (needed for upcoming contest fetching)
-CLIST_USERNAME=your_clist_username
-CLIST_API_KEY=your_clist_api_key
 ```
 
 ---

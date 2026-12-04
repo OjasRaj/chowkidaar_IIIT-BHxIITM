@@ -37,6 +37,11 @@ SCHEMA_STATEMENTS = [
     );
     """,
     """
+    ALTER TABLE participation_logs
+        ADD COLUMN IF NOT EXISTS event_day INTEGER,
+        ADD COLUMN IF NOT EXISTS is_on_time BOOLEAN;
+    """,
+    """
     CREATE TABLE IF NOT EXISTS day_brackets (
         day VARCHAR(10) PRIMARY KEY,
         initial_time TIMESTAMP,
@@ -105,20 +110,6 @@ SCHEMA_STATEMENTS = [
     """
     CREATE INDEX IF NOT EXISTS idx_contest_attendance_date
         ON contest_attendance (contest_date);
-    """,
-
-    # 5. Contest Reminders
-    """
-    CREATE TABLE IF NOT EXISTS contest_reminders_sent (
-        contest_url    TEXT        NOT NULL,
-        reminder_type  TEXT        NOT NULL,
-        sent_at        TIMESTAMPTZ NOT NULL DEFAULT NOW(),
-        PRIMARY KEY (contest_url, reminder_type)
-    );
-    """,
-    """
-    CREATE INDEX IF NOT EXISTS idx_contest_reminders_sent_at
-        ON contest_reminders_sent (sent_at);
     """,
 
     # 6. Submission Queue (for retrying failed /submit commands)
