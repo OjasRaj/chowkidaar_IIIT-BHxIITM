@@ -5,13 +5,19 @@ import datetime
 from prometheus_client import Counter
 import os
 import config
+import threading
 # Load env variables from .env file
 
 DB_URL = config.NEON_DB_URL
 
 total_db_operations = Counter('total_db_operations', 'Count of total database ops occured')
 
+
 _db_pool = None
+_pool_lock = threading.Lock()
+
+_POOL_MAX_CONNECTIONS = 20
+
 
 class PooledConnectionProxy:
     def __init__(self, pool, conn):
@@ -22,54 +28,78 @@ class PooledConnectionProxy:
         return getattr(self._conn, name)
 
     def close(self):
-        if self._conn is not None:
-            self._pool.putconn(self._conn)
+        conn = self._conn
+
+        if conn is not None:
             self._conn = None
+            self._pool.putconn(conn)
 
     def __enter__(self):
-        self._conn.__enter__()
         return self
 
     def __exit__(self, exc_type, exc_val, exc_tb):
-        return self._conn.__exit__(exc_type, exc_val, exc_tb)
+        try:
+            return self._conn.__exit__(exc_type, exc_val, exc_tb)
+        finally:
+            self.close()
+
 
 def connect_to_database(purpose: str = None):
-    """Central database connection function that uses a connection pool"""
+    """Acquire a database connection from the shared connection pool."""
     global _db_pool
+
     if not DB_URL:
         return None
 
+    # Initialize the pool once, safely across threads.
     if _db_pool is None:
+        with _pool_lock:
+            if _db_pool is None:
+                try:
+                    _db_pool = psycopg2.pool.ThreadedConnectionPool(
+                        1, _POOL_MAX_CONNECTIONS, DB_URL
+                    )
+                except Exception as e:
+                    print(f"Failed to initialize connection pool: {e}")
+                    return None
+
+    # Retry unhealthy connections up to three times.
+    for _ in range(3):
+        conn = None
+
         try:
-            # Min 1, Max 20 connections
-            _db_pool = psycopg2.pool.ThreadedConnectionPool(1, 20, DB_URL)
-        except Exception as e:
-            print(f"Failed to initialize connection pool: {e}")
+            conn = _db_pool.getconn()
+
+            # Check whether the connection is usable.
+            with conn.cursor() as cur:
+                cur.execute("SELECT 1")
+
+            return PooledConnectionProxy(_db_pool, conn)
+
+        except psycopg2.pool.PoolError as e:
+            print(f"Database connection pool unavailable for {purpose}: {e}")
             return None
 
-    if _db_pool:
-        # Retry up to 3 times to get a healthy connection
-        for _ in range(3):
-            conn = None
-            try:
-                conn = _db_pool.getconn()
-                # Ping the database to ensure the connection is alive
-                with conn.cursor() as cur:
-                    cur.execute("SELECT 1")
-                
-                # If ping succeeds, return wrapped connection
-                return PooledConnectionProxy(_db_pool, conn)
-                
-            except psycopg2.OperationalError:
-                # Connection is dead (likely dropped by Neon auto-suspend)
-                if conn is not None:
-                    # Discard the dead connection from the pool completely
+        except psycopg2.OperationalError as e:
+            print(f"Database connection failed for {purpose}: {e}")
+
+            if conn is not None:
+                try:
                     _db_pool.putconn(conn, close=True)
-            except Exception as e:
-                print(f"Failed to get connection from pool: {e}")
-                if conn is not None:
+                except Exception as pool_error:
+                    print(f"Failed to discard unhealthy connection: {pool_error}")
+
+        except Exception as e:
+            print(f"Failed to get connection for {purpose}: {e}")
+
+            if conn is not None:
+                try:
                     _db_pool.putconn(conn, close=True)
-                return None
+                except Exception as pool_error:
+                    print(f"Failed to discard connection: {pool_error}")
+
+            return None
+
     return None
 
 def get_student_profile(discord_user_id):
@@ -531,7 +561,7 @@ def update_cp_log_by_day(student_id, day, message, updated_at):
                 SET message = %s, updated_at = %s
                 WHERE discord_user_id = %s
                   AND sent_at >= %s
-                  AND sent_at <= %s
+                  AND sent_at < %s
                   AND deleted_at IS NULL
                 """,
                 (message, updated_at, discord_user_id, initial_time, final_time)

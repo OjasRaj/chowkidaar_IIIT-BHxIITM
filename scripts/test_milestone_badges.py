@@ -2,11 +2,11 @@
 End-to-end test for the milestone-badges hook against the real DB.
 
 Tests:
-  1. Day 5: 5 consecutive submission days.
+  1. Day 5: 5 consecutive on-time event days.
   2. Idempotency: running the check again awards nothing.
-  3. Day 10: 10 consecutive submission days.
-  4. Day 20: 20 consecutive submission days.
-  5. Day 30: 30 distinct submission days.
+  3. Day 10: 10 consecutive on-time event days.
+  4. Day 20: 20 consecutive on-time event days.
+  5. Day 30: 30 distinct on-time event days.
 
 WARNING:
   Uses the real database and a fake Discord user ID.
@@ -19,6 +19,7 @@ Usage:
 
 import sys
 import os
+import uuid
 from datetime import timedelta
 
 sys.path.append(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
@@ -33,9 +34,8 @@ from db.badges import (
 from utils.event_window import get_event_window
 
 
-FAKE_USER_ID = 999999999999999999
-FAKE_STUDENT_ID = "STU_TEST_MILESTONE"
-
+FAKE_USER_ID = int(uuid.uuid4().int % (10**18)) + 1
+FAKE_STUDENT_ID = f"STU_TEST_MILESTONE_{uuid.uuid4().hex[:8]}"
 
 def _setup_fake_student(conn):
     """Create a fake student row for milestone testing."""
@@ -82,10 +82,17 @@ def _insert_fake_logs(conn, days_offsets):
             cur.execute(
                 """
                 INSERT INTO participation_logs
-                    (message, discord_user_id, discord_message_id, sent_at, in_text_valid)
-                VALUES (%s, %s, %s, %s, 1)
+                    (message, discord_user_id, discord_message_id, sent_at,
+                    in_text_valid, event_day, is_on_time)
+                VALUES (%s, %s, %s, %s, 1, %s, TRUE)
                 """,
-                (f"fake test log day{offset}", FAKE_USER_ID, ts.timestamp(), ts),
+                (
+                    f"fake test log day{offset}",
+                    FAKE_USER_ID,
+                    int(uuid.uuid4().int % (10**18)) + 1,
+                    ts,
+                    offset + 1,
+                ),
             )
     conn.commit()
 

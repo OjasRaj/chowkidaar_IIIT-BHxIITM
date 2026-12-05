@@ -6,6 +6,7 @@ from __future__ import annotations
 
 import os
 import sys
+import uuid
 from datetime import datetime, timezone, timedelta
 from unittest.mock import patch
 
@@ -19,8 +20,8 @@ from db.contests import record_user_contests
 from integrations.contest_types import ContestEntry
 from integrations.leetcode_contests import fetch_user_contests
 
-FAKE_USER_ID = 888888888888888888
-
+FAKE_USER_ID = int(uuid.uuid4().int % (10**18)) + 1
+FAKE_STUDENT_ID = f"STU_TEST_CONTEST_{uuid.uuid4().hex[:8]}"
 
 def test_leetcode_delta_calculation():
     print("--- Test 1: LeetCode Delta Calculation ---")
@@ -97,27 +98,37 @@ def test_leetcode_delta_calculation():
 
 def setup_db_fake_user(conn):
     with conn.cursor() as cur:
-        # Clean up existing test data
-        cur.execute("DELETE FROM user_badges WHERE discord_user_id = %s", (FAKE_USER_ID,))
-        cur.execute("DELETE FROM contest_attendance WHERE discord_user_id = %s", (FAKE_USER_ID,))
-        cur.execute("DELETE FROM student_list_2024 WHERE stu_id = 'test_stu_id'")
-        
-        # Insert student record
         cur.execute(
             """
-            INSERT INTO student_list_2024 (stu_id, name, lc_handle, cf_handle, discord_user_id)
-            VALUES ('test_stu_id', 'Test Student', 'test_lc', 'test_cf', %s)
+            INSERT INTO student_list_2024
+                (stu_id, name, lc_handle, cf_handle, discord_user_id)
+            VALUES (%s, %s, %s, %s, %s)
             """,
-            (FAKE_USER_ID,)
+            (
+                FAKE_STUDENT_ID,
+                "Test Student",
+                "test_lc",
+                "test_cf",
+                FAKE_USER_ID,
+            ),
         )
     conn.commit()
 
 
 def cleanup_db(conn):
     with conn.cursor() as cur:
-        cur.execute("DELETE FROM user_badges WHERE discord_user_id = %s", (FAKE_USER_ID,))
-        cur.execute("DELETE FROM contest_attendance WHERE discord_user_id = %s", (FAKE_USER_ID,))
-        cur.execute("DELETE FROM student_list_2024 WHERE stu_id = 'test_stu_id'")
+        cur.execute(
+            "DELETE FROM user_badges WHERE discord_user_id = %s",
+            (FAKE_USER_ID,),
+        )
+        cur.execute(
+            "DELETE FROM contest_attendance WHERE discord_user_id = %s",
+            (FAKE_USER_ID,),
+        )
+        cur.execute(
+            "DELETE FROM student_list_2024 WHERE stu_id = %s",
+            (FAKE_STUDENT_ID,),
+        )
     conn.commit()
 
 
@@ -128,9 +139,9 @@ async def test_db_upsert_and_badges():
         print("Failed to connect to database for DB test")
         return
         
-    setup_db_fake_user(conn)
     
     try:
+        setup_db_fake_user(conn)
         # 1. Simulate an early poll: insert a contest with None rank/rating_delta
         start_utc, end_utc = datetime.now(timezone.utc) - timedelta(days=2), datetime.now(timezone.utc) + timedelta(days=5)
         contest_date = datetime.now(timezone.utc) - timedelta(days=1)
@@ -195,8 +206,11 @@ async def test_db_upsert_and_badges():
              print("✅ Database upserts and badge awarding fixes verified successfully!")
              
     finally:
-        cleanup_db(conn)
-        conn.close()
+        try:
+            conn.rollback()
+            cleanup_db(conn)
+        finally:
+            conn.close()
 
 
 def main():
