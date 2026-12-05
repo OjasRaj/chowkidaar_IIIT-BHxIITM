@@ -16,11 +16,11 @@
   "cp": {
     "duration_days": 30,
     "announcement_intro": "**Day {day} Coding Challenge** \n\nToday's questions:\n\n",
-    "announcement_outro": "\n⏰ **Remember to log your progress using `/submit` between 10:00 PM and 12:00 PM (Noon) IST!**"
+    "announcement_outro": "\n⏰ **Log your progress using `/submit` between 10:00 AM and 10:00 AM the next day (IST)!**"
   },
   "dev": {
     "announcement_intro": "**Day {day} Development Resources** \n\nToday's learning materials:\n\n",
-    "announcement_outro": "\nExpand your knowledge with these resources. Happy learning! \n\n⏰ **Remember to log your progress using `/submit` between 10:00 PM and 12:00 PM (Noon) IST!**"
+    "announcement_outro": "\nExpand your knowledge with these resources. Happy learning! \n\n⏰ **Log your progress using `/submit` between 10:00 AM and 10:00 AM the next day IST!**"
   },
   "badge_roles": {
     "day5_done": 1577663477324185680,

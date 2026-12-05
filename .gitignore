@@ -145,3 +145,12 @@ wheels/
 # Virtual environments
 .venv
 .DS_Store
+
+# Additional Python files
+venv/
+env/
+.pytest_cache/
+.mypy_cache/
+.ruff_cache/
+.coverage
+htmlcov/
