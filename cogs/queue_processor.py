@@ -14,6 +14,7 @@ from discord.ext import commands, tasks
 import asyncio
 import logging
 from datetime import datetime, timezone
+from utils.event_window import classify_submission
 
 from config import WATCHED_CHANNEL_ID
 from db.submission_queue import get_pending_jobs, mark_processed, mark_retry, mark_failed
@@ -22,7 +23,6 @@ from db.db import save_log, flag_late
 from db.badges import check_and_award_milestones
 from db.contests import record_user_contests
 from utils.api_health import check_codeforces_pulse, check_leetcode_pulse
-from utils.time_check import is_in_time_bracket
 from utils.metrics import messages_sent_total
 
 logger = logging.getLogger(__name__)
@@ -127,9 +127,10 @@ class QueueProcessorCog(commands.Cog):
                 # Use the ORIGINAL submitted_at timestamp for streaks and logs
                 original_time = job["submitted_at"]
 
-                # Time bracket check using original submission time
-                is_legal_time = is_in_time_bracket(job["day"], original_time)
-                if not is_legal_time:
+                event_day, is_on_time = classify_submission(job["day"], original_time)
+                is_legal_time = is_on_time
+
+                if not is_on_time:
                     await asyncio.to_thread(flag_late, job["user_id"])
 
                 # Save participation log with original timestamp
@@ -140,6 +141,8 @@ class QueueProcessorCog(commands.Cog):
                     0,  # no interaction.id for queued submissions
                     original_time,
                     1,
+                    event_day=event_day,
+                    is_on_time=is_on_time,
                 )
                 messages_sent_total.inc()
 

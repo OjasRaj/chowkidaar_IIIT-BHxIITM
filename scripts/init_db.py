@@ -37,6 +37,11 @@ SCHEMA_STATEMENTS = [
     );
     """,
     """
+    ALTER TABLE participation_logs
+        ADD COLUMN IF NOT EXISTS event_day INTEGER,
+        ADD COLUMN IF NOT EXISTS is_on_time BOOLEAN;
+    """,
+    """
     CREATE TABLE IF NOT EXISTS day_brackets (
         day VARCHAR(10) PRIMARY KEY,
         initial_time TIMESTAMP,
@@ -107,20 +112,6 @@ SCHEMA_STATEMENTS = [
         ON contest_attendance (contest_date);
     """,
 
-    # 5. Contest Reminders
-    """
-    CREATE TABLE IF NOT EXISTS contest_reminders_sent (
-        contest_url    TEXT        NOT NULL,
-        reminder_type  TEXT        NOT NULL,
-        sent_at        TIMESTAMPTZ NOT NULL DEFAULT NOW(),
-        PRIMARY KEY (contest_url, reminder_type)
-    );
-    """,
-    """
-    CREATE INDEX IF NOT EXISTS idx_contest_reminders_sent_at
-        ON contest_reminders_sent (sent_at);
-    """,
-
     # 6. Submission Queue (for retrying failed /submit commands)
     """
     CREATE TABLE IF NOT EXISTS submission_queue (
@@ -167,12 +158,12 @@ SCHEMA_STATEMENTS = [
 
 SEED_BADGES = [
     # (key, name, description, category, emoji, display_priority)
-    ("day5_done", "Day 5 Done", "Maintained a 5-day consecutive submission streak", "milestone", "🥉", 10),
-    ("day10_done", "Day 10 Done", "Maintained a 10-day consecutive submission streak", "milestone", "🥈", 20),
-    ("day20_done", "Day 20 Done", "Maintained a 20-day consecutive submission streak", "milestone", "🥇", 30),
-    ("day30_done", "Day 30 Done", "Submitted on all 30 distinct days of the event", "milestone", "🏆", 40),
-    ("contest_participant", "Contest Participant", "Attended at least one LC or CF contest during the event", "contest", "🎯", 15),
-    ("contest_rating_climber", "Rating Climber", "Gained rating in at least one LC or CF contest", "contest", "📈", 18),
+    ("day5_done", "Day 5 Done", "Maintained a 5-day consecutive on-time submission streak", "milestone", "🥉", 15),
+    ("day10_done", "Day 10 Done", "Maintained a 10-day consecutive on-time submission streak", "milestone", "🥈", 20),
+    ("day20_done", "Day 20 Done", "Maintained a 20-day consecutive on-time submission streak", "milestone", "🥇", 30),
+    ("day30_done", "Day 30 Done", "Submitted on-time on all 30 distinct days of the event", "milestone", "🏆", 40),
+    ("contest_participant", "Contest Participant", "Attended at least one LC or CF contest during the event", "contest", "🎯", 10),
+    ("contest_rating_climber", "Rating Climber", "Gained rating in at least one LC or CF contest", "contest", "📈", 12),
 ]
 
 def init_db():

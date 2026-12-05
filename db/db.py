@@ -4,15 +4,20 @@ import pytz
 import datetime
 from prometheus_client import Counter
 import os
-from dotenv import load_dotenv
-
+import config
+import threading
 # Load env variables from .env file
-load_dotenv()
-DB_URL = os.getenv("NEON_DB_URL")
+
+DB_URL = config.NEON_DB_URL
 
 total_db_operations = Counter('total_db_operations', 'Count of total database ops occured')
 
+
 _db_pool = None
+_pool_lock = threading.Lock()
+
+_POOL_MAX_CONNECTIONS = 20
+
 
 class PooledConnectionProxy:
     def __init__(self, pool, conn):
@@ -23,54 +28,78 @@ class PooledConnectionProxy:
         return getattr(self._conn, name)
 
     def close(self):
-        if self._conn is not None:
-            self._pool.putconn(self._conn)
+        conn = self._conn
+
+        if conn is not None:
             self._conn = None
+            self._pool.putconn(conn)
 
     def __enter__(self):
-        self._conn.__enter__()
         return self
 
     def __exit__(self, exc_type, exc_val, exc_tb):
-        return self._conn.__exit__(exc_type, exc_val, exc_tb)
+        try:
+            return self._conn.__exit__(exc_type, exc_val, exc_tb)
+        finally:
+            self.close()
+
 
 def connect_to_database(purpose: str = None):
-    """Central database connection function that uses a connection pool"""
+    """Acquire a database connection from the shared connection pool."""
     global _db_pool
+
     if not DB_URL:
         return None
 
+    # Initialize the pool once, safely across threads.
     if _db_pool is None:
+        with _pool_lock:
+            if _db_pool is None:
+                try:
+                    _db_pool = psycopg2.pool.ThreadedConnectionPool(
+                        1, _POOL_MAX_CONNECTIONS, DB_URL
+                    )
+                except Exception as e:
+                    print(f"Failed to initialize connection pool: {e}")
+                    return None
+
+    # Retry unhealthy connections up to three times.
+    for _ in range(3):
+        conn = None
+
         try:
-            # Min 1, Max 20 connections
-            _db_pool = psycopg2.pool.ThreadedConnectionPool(1, 20, DB_URL)
-        except Exception as e:
-            print(f"Failed to initialize connection pool: {e}")
+            conn = _db_pool.getconn()
+
+            # Check whether the connection is usable.
+            with conn.cursor() as cur:
+                cur.execute("SELECT 1")
+
+            return PooledConnectionProxy(_db_pool, conn)
+
+        except psycopg2.pool.PoolError as e:
+            print(f"Database connection pool unavailable for {purpose}: {e}")
             return None
 
-    if _db_pool:
-        # Retry up to 3 times to get a healthy connection
-        for _ in range(3):
-            conn = None
-            try:
-                conn = _db_pool.getconn()
-                # Ping the database to ensure the connection is alive
-                with conn.cursor() as cur:
-                    cur.execute("SELECT 1")
-                
-                # If ping succeeds, return wrapped connection
-                return PooledConnectionProxy(_db_pool, conn)
-                
-            except psycopg2.OperationalError:
-                # Connection is dead (likely dropped by Neon auto-suspend)
-                if conn is not None:
-                    # Discard the dead connection from the pool completely
+        except psycopg2.OperationalError as e:
+            print(f"Database connection failed for {purpose}: {e}")
+
+            if conn is not None:
+                try:
                     _db_pool.putconn(conn, close=True)
-            except Exception as e:
-                print(f"Failed to get connection from pool: {e}")
-                if conn is not None:
+                except Exception as pool_error:
+                    print(f"Failed to discard unhealthy connection: {pool_error}")
+
+        except Exception as e:
+            print(f"Failed to get connection for {purpose}: {e}")
+
+            if conn is not None:
+                try:
                     _db_pool.putconn(conn, close=True)
-                return None
+                except Exception as pool_error:
+                    print(f"Failed to discard connection: {pool_error}")
+
+            return None
+
     return None
 
 def get_student_profile(discord_user_id):
@@ -132,25 +161,51 @@ def get_registered_name(discord_user_id):
             conn.close()
 
 
-def save_log(message, discord_user_id, discord_message_id, sent_at, in_text_valid=-1):
+def save_log(
+    message,
+    discord_user_id,
+    discord_message_id,
+    sent_at,
+    in_text_valid=-1,
+    event_day=None,
+    is_on_time=None,
+):
     conn = connect_to_database(purpose="Save Discord Message Log")
     if not conn:
         return
+
     try:
         with conn.cursor() as cur:
             cur.execute(
                 """
                 INSERT INTO participation_logs (
-                    message, discord_user_id, discord_message_id, sent_at, in_text_valid
-                ) VALUES (%s, %s, %s, %s, %s)
+                    message,
+                    discord_user_id,
+                    discord_message_id,
+                    sent_at,
+                    in_text_valid,
+                    event_day,
+                    is_on_time
+                )
+                VALUES (%s, %s, %s, %s, %s, %s, %s)
                 """,
-                (message, discord_user_id, discord_message_id, sent_at, in_text_valid)
+                (
+                    message,
+                    discord_user_id,
+                    discord_message_id,
+                    sent_at,
+                    in_text_valid,
+                    event_day,
+                    is_on_time,
+                )
             )
             conn.commit()
             total_db_operations.inc()
+
     except psycopg2.Error as e:
         print(f"Error occurred while saving log: {e}")
         conn.rollback()
+
     finally:
         conn.close()
 
@@ -336,7 +391,7 @@ def delete_cp_log(student_id, day):
                         SET deleted_at = %s
                         WHERE discord_user_id = %s
                           AND sent_at >= %s
-                          AND sent_at <= %s
+                          AND sent_at < %s
                           AND deleted_at IS NULL
                         """,
                         (get_ist_time(), discord_user_id, initial_time, final_time)
@@ -423,15 +478,14 @@ def check_time_bracket(day, timestamp):
     bracket = get_bracket_range_db(day)
     if not bracket:
         return False
-        
+
     initial_time, final_time = bracket
-    
+
     import datetime
     if timestamp.tzinfo is None:
         timestamp = timestamp.replace(tzinfo=datetime.timezone.utc)
-        
-    return initial_time <= timestamp <= final_time
 
+    return initial_time <= timestamp < final_time
 
 def flag_late(stu_id):
     '''
@@ -456,37 +510,29 @@ def flag_late(stu_id):
 
 
 def get_bracket_range_db(day):
-    '''
-    Dynamically calculate the bracket range for a given day using event_config.json
-    so we don't have to populate a database table.
-    '''
+    """
+    Return the UTC submission window for an event day.
+    Each window is exactly 24 hours, starting at 04:30 UTC.
+    """
     try:
-        from utils.event_window import _load_config
+        from utils.event_window import get_event_window
         import datetime
-        
-        cfg = _load_config()
-        start_date_str = cfg.get("start_date")
-        if not start_date_str:
+
+        day = int(day)
+        start_utc, end_utc = get_event_window()
+
+        duration = (end_utc - start_utc).days
+        if day < 1 or day > duration:
             return None
-            
-        start_date = datetime.datetime.strptime(start_date_str, "%Y-%m-%d").date()
-        day_start_date = start_date + datetime.timedelta(days=int(day) - 1)
-        day_end_date = day_start_date + datetime.timedelta(days=1)
-        
-        # 10:00 PM IST is 16:30 UTC
-        # 12:00 PM (Noon) IST is 06:30 UTC
-        initial_time = datetime.datetime.combine(day_start_date, datetime.time(16, 30), tzinfo=datetime.timezone.utc)
-        final_time = datetime.datetime.combine(day_end_date, datetime.time(6, 30), tzinfo=datetime.timezone.utc)
-        
-        # Extend Day 9 final submission time by 6 hours (until 6:00 PM IST / 12:30 UTC on June 10)
-        if int(day) == 9:
-            final_time = datetime.datetime.combine(day_end_date, datetime.time(12, 30), tzinfo=datetime.timezone.utc)
-            
+
+        initial_time = start_utc + datetime.timedelta(days=day - 1)
+        final_time = initial_time + datetime.timedelta(days=1)
+
         return initial_time, final_time
+
     except Exception as e:
         print(f"Error calculating bracket range: {e}")
         return None
-
 
 def update_cp_log_by_day(student_id, day, message, updated_at):
     """Find the non-deleted participation log for a student and day, and update its message."""
@@ -515,7 +561,7 @@ def update_cp_log_by_day(student_id, day, message, updated_at):
                 SET message = %s, updated_at = %s
                 WHERE discord_user_id = %s
                   AND sent_at >= %s
-                  AND sent_at <= %s
+                  AND sent_at < %s
                   AND deleted_at IS NULL
                 """,
                 (message, updated_at, discord_user_id, initial_time, final_time)

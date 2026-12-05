@@ -184,6 +184,47 @@ def count_distinct_submission_days(
             conn.close()
 
 
+def count_on_time_event_days(
+    discord_user_id: int,
+    start_utc: datetime,
+    end_utc: datetime,
+    conn=None,
+) -> int:
+    """Count distinct event days with at least one on-time submission."""
+    should_close = False
+    if not conn:
+        conn = connect_to_database()
+        should_close = True
+    if not conn:
+        return 0
+
+    try:
+        with conn.cursor() as cur:
+            cur.execute(
+                """
+                SELECT COUNT(DISTINCT event_day)
+                FROM participation_logs
+                WHERE discord_user_id = %s
+                  AND is_on_time = TRUE
+                  AND event_day IS NOT NULL
+                  AND deleted_at IS NULL
+                  AND sent_at >= %s
+                  AND sent_at < %s
+                """,
+                (discord_user_id, start_utc, end_utc),
+            )
+            (count,) = cur.fetchone()
+            return int(count or 0)
+
+    except psycopg2.Error as e:
+        print(f"count_on_time_event_days error: {e}")
+        return 0
+
+    finally:
+        if should_close:
+            conn.close()
+
+
 def get_top_badge_emoji(discord_user_id: int, conn=None) -> Optional[str]:
     """
     Return the emoji of the highest-priority badge this user has earned,
@@ -246,81 +287,73 @@ def get_all_badge_emojis(conn=None) -> List[str]:
 
 def current_streak(discord_user_id: int, conn=None) -> int:
     """
-    Count the user's current consecutive-day submission streak, anchored to
-    today (UTC). Walks backwards from today through participation_logs:
+    Count the current consecutive on-time event-day streak.
 
-      - If they submitted today, today counts as day 1 of the streak.
-      - If not, we start counting from yesterday — missing today doesn't
-        immediately reset (they still have the rest of today to submit).
-      - The streak breaks the first day with no valid submission.
-
-    The walk is bounded to the event window so a streak doesn't accidentally
-    extend before the event started.
+    If the current event day has no on-time submission yet, the
+    previous day's streak remains active until the current day ends.
+    Late submissions never contribute.
     """
+    from utils.event_window import get_event_day_number
+
+    current_day = get_event_day_number()
+
+    if current_day is None:
+        return 0
+
     should_close = False
     if not conn:
         conn = connect_to_database()
         should_close = True
     if not conn:
         return 0
+
     try:
         with conn.cursor() as cur:
-            # Pull every distinct UTC date the user has submitted, descending.
-            # Bounded to the event window to keep this cheap.
             start_utc, end_utc = get_event_window()
+
             cur.execute(
                 """
-                SELECT DISTINCT DATE((sent_at AT TIME ZONE 'UTC') - INTERVAL '16 hours 30 minutes') AS d
+                SELECT DISTINCT event_day
                 FROM participation_logs
                 WHERE discord_user_id = %s
-                  AND deleted_at IS NULL
-                  AND in_text_valid = 1
-                  AND sent_at >= %s
-                  AND sent_at <  %s + INTERVAL '1 day'
-                ORDER BY d DESC
+                AND is_on_time = TRUE
+                AND event_day IS NOT NULL
+                AND sent_at >= %s
+                AND sent_at < %s
+                AND deleted_at IS NULL
+                ORDER BY event_day DESC
                 """,
                 (discord_user_id, start_utc, end_utc),
             )
-            dates = [row[0] for row in cur.fetchall()]
+
+            days = {row[0] for row in cur.fetchall()}
+
     except psycopg2.Error as e:
         print(f"current_streak error: {e}")
         return 0
+
     finally:
         if should_close:
             conn.close()
 
-    if not dates:
-        return 0
-
-    from datetime import datetime, timezone, timedelta
-    now_shifted = datetime.now(timezone.utc) - timedelta(hours=16, minutes=30)
-    today = now_shifted.date()
-    # If today isn't in the set, allow yesterday as the anchor so missing today
-    # doesn't pre-emptively break the streak.
-    cursor = today if today in dates else today - timedelta(days=1)
+    # If today has no submission yet, allow yesterday's streak to continue.
+    cursor = current_day if current_day in days else current_day - 1
 
     streak = 0
-    for d in dates:
-        if d == cursor:
-            streak += 1
-            cursor -= timedelta(days=1)
-        elif d < cursor:
-            # Gap detected — streak breaks here.
-            break
-        # d > cursor (future date somehow) shouldn't happen; ignore.
+
+    while cursor >= 1 and cursor in days:
+        streak += 1
+        cursor -= 1
+
     return streak
 
 
 def max_streak(discord_user_id: int, conn=None) -> int:
     """
-    Longest consecutive-day run of valid submissions for this user inside the
-    event window (UTC days). "Consecutive" means each day immediately follows
-    the previous one — a one-day gap breaks the streak.
+    Return the longest consecutive run of on-time event days.
 
-    Unlike current_streak (which only looks at the run anchored to today),
-    this returns the user's best run *anywhere* in the event. Used to award
-    streak-based milestone badges that, once earned, are kept forever even
-    if the user later breaks their streak.
+    Late submissions do not contribute to streaks.
+    Once earned, milestone badges based on this maximum remain earned.
     """
     should_close = False
     if not conn:
@@ -328,43 +361,49 @@ def max_streak(discord_user_id: int, conn=None) -> int:
         should_close = True
     if not conn:
         return 0
+
     try:
         with conn.cursor() as cur:
             start_utc, end_utc = get_event_window()
+
             cur.execute(
                 """
-                SELECT DISTINCT DATE((sent_at AT TIME ZONE 'UTC') - INTERVAL '16 hours 30 minutes') AS d
+                SELECT DISTINCT event_day
                 FROM participation_logs
                 WHERE discord_user_id = %s
                   AND deleted_at IS NULL
-                  AND in_text_valid = 1
+                  AND is_on_time = TRUE
+                  AND event_day IS NOT NULL
                   AND sent_at >= %s
-                  AND sent_at <  %s + INTERVAL '1 day'
-                ORDER BY d ASC
+                  AND sent_at < %s
+                ORDER BY event_day ASC
                 """,
                 (discord_user_id, start_utc, end_utc),
             )
-            dates = [row[0] for row in cur.fetchall()]
+
+            days = [row[0] for row in cur.fetchall()]
+
     except psycopg2.Error as e:
         print(f"max_streak error: {e}")
         return 0
+
     finally:
         if should_close:
             conn.close()
 
-    if not dates:
+    if not days:
         return 0
 
-    from datetime import timedelta
     best = 1
     run = 1
-    for i in range(1, len(dates)):
-        if dates[i] == dates[i - 1] + timedelta(days=1):
+
+    for i in range(1, len(days)):
+        if days[i] == days[i - 1] + 1:
             run += 1
-            if run > best:
-                best = run
+            best = max(best, run)
         else:
             run = 1
+
     return best
 
 
@@ -394,12 +433,15 @@ def check_and_award_milestones(discord_user_id: int, conn=None) -> List[dict]:
         streak_days = max_streak(discord_user_id, conn=conn)
         
         start_utc, end_utc = get_event_window()
-        progress_days = count_distinct_submission_days(discord_user_id, start_utc, end_utc, conn=conn)
+        on_time_days = count_on_time_event_days(
+            discord_user_id, start_utc, end_utc, conn=conn
+        )
 
         newly_awarded: List[dict] = []
         for threshold, badge_key in MILESTONE_THRESHOLDS:
-            # Day 30 is based on total progress. Others are based on max streak.
-            days = progress_days if badge_key == "day30_done" else streak_days
+            # Day 30 requires on-time submissions on all 30 event days.
+            # Other milestones are based on the maximum on-time streak.
+            days = on_time_days if badge_key == "day30_done" else streak_days
             if days < threshold:
                 continue
             meta = award_badge(discord_user_id, badge_key, conn=conn)

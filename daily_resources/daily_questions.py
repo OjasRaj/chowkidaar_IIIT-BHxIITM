@@ -18,7 +18,7 @@ def load_questions():
 
 def load_event_config():
     try:
-        with open("configs/event_config.json", "r") as file:
+        with open("configs/event_config.json", "r", encoding="utf-8") as file:
             return json.load(file)
     except Exception as e:
         logger.error(f"Error loading event_config.json: {e}", extra={"tags": {"event": "load_event_config"}})
@@ -92,8 +92,8 @@ class DailyQuestionScheduler:
     def cog_unload(self):
         self.daily_task.cancel()
     
-    # This task runs every day at specified time
-    @tasks.loop(time=datetime.time(hour=1, minute=30, tzinfo=datetime.timezone.utc))
+    # Runs daily at 10:00 AM IST (04:30 UTC)
+    @tasks.loop(time=datetime.time(hour=4, minute=30, tzinfo=datetime.timezone.utc))
     async def daily_task(self):
         try:
             day = get_current_day(self.start_date)

@@ -5,10 +5,9 @@ Reads configs/event_config.json once and exposes:
 
     get_event_window() -> (start_utc, end_utc)
 
-start_utc is the `start_date` from the config, at 00:00 UTC.
-end_utc   is exclusive: start_utc + duration_days.
-
-If `start_date` is naive (YYYY-MM-DD), it is interpreted as midnight UTC.
+start_utc is the `start_date` from the config, at 04:30 UTC
+(10:00 AM IST), when Day 1 opens.
+end_utc is exclusive: start_utc + duration_days.
 """
 
 from __future__ import annotations
@@ -42,7 +41,11 @@ def get_event_window() -> Tuple[datetime, datetime]:
     start_date = datetime.strptime(cfg["start_date"], "%Y-%m-%d").date()
     duration_days = int(cfg["cp"]["duration_days"])
 
-    start_utc = datetime.combine(start_date, time.min, tzinfo=timezone.utc)
+    start_utc = datetime.combine(
+        start_date,
+        time(hour=4, minute=30),
+        tzinfo=timezone.utc,
+    )
     end_utc = start_utc + timedelta(days=duration_days)
     return start_utc, end_utc
 
@@ -70,4 +73,23 @@ def get_event_day_number(now: datetime | None = None) -> int | None:
     now = now or datetime.now(timezone.utc)
     if now < start or now >= end:
         return None
-    return (now.date() - start.date()).days + 1
+    elapsed = now - start
+    return elapsed.days + 1
+
+
+def classify_submission(selected_day: int, submitted_at: datetime) -> tuple[int | None, bool]:
+    """
+    Determine the actual event day and whether the selected day
+    was submitted within its 24-hour window.
+    """
+    if submitted_at.tzinfo is None:
+        submitted_at = submitted_at.replace(tzinfo=timezone.utc)
+
+    event_day = get_event_day_number(submitted_at)
+
+    is_on_time = (
+        event_day is not None
+        and event_day == int(selected_day)
+    )
+
+    return event_day, is_on_time
